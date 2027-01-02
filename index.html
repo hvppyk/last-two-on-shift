@@ -90,9 +90,23 @@ const LV=[
 const KO={c:['Cut denied!','Snip this!','Raise approved!'],m:['Could have been an email!','Meeting adjourned!','Circle back never!'],p:['Paper jam!','PC load nope!','Policy updated!'],h:['Please hang up!','Call dropped!','No longer in service!']};
 const BARK=['BREATHING IS NOW A PAID ADD-ON','HAVE YOU TRIED EARNING LESS?','WE ARE A FAMILY. FAMILIES WORK FREE','SMILING DEDUCTION APPLIED','YOUR BREAK WAS A FREE TRIAL','I AM PROMOTING THE PLANT INSTEAD'];
 // sound
-let ac;
-function snd(f,d=.1,type='square',to=f,v=.05){if(muted||!ac)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(Math.max(30,to),t+d);a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(a).connect(ac.destination);o.start();o.stop(t+d)}
-function wake(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+let ac,out,mus,nz,beat=0,nextT=0;
+function tone(f,d,type,to,v,t,dest){const o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(to!=f)o.frequency.exponentialRampToValueAtTime(Math.max(30,to),t+d);a.gain.setValueAtTime(.0001,t);a.gain.linearRampToValueAtTime(v,t+.006);a.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(a).connect(dest);o.start(t);o.stop(t+d+.02)}
+function snd(f,d=.1,type='square',to=f,v=.05){if(muted||!ac||ac.state!='running')return;tone(f,d,type,to,Math.min(.5,v*(type=='sine'||type=='triangle'?6:3.5)),ac.currentTime,out)}
+function hit(t,d,v,hz){const n=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain();n.buffer=nz;f.type='highpass';f.frequency.value=hz;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.0001,t+d);n.connect(f).connect(a).connect(mus);n.start(t);n.stop(t+d)}
+// music: one original loop per floor. root notes per bar, minor or major third, melody as scale steps (. is a rest)
+const SONG=[{b:124,r:[48,53,45,55],m:[0,0,1,0],l:'4.2.4.5.7...5.4.5.4.2.0.2...4...2.0.2.4.7.5.4.2.4.5.4.2.0.......'},{b:108,r:[45,41,43,40],m:[1,0,0,1],l:'0..3..5.7...5...0..3..2.0.......4..3..2.4...5...4..2..0.........'},{b:116,r:[50,55,48,57],m:[1,0,0,1],l:'7.5.4.2.4...0...4.5.7...9.7.5...4.4.5.7.9...7...5.4.2.0.2.......'},{b:148,r:[40,40,43,38],m:[1,1,0,0],l:'0.0.3.0.5.0.4.3.0.0.3.0.7.5.4.3.0.0.3.0.5.0.4.3.7.7.5.5.4.4.3.2.'}];
+const SC=[0,2,4,5,7,9,11],SM=[0,2,3,5,7,8,10],hz=n=>440*2**((n-69)/12);
+function music(){if(!ac||muted||ac.state!='running'||document.hidden)return;const S=SONG[lvl],q=60/S.b/4;if(nextT<ac.currentTime)nextT=ac.currentTime+.05;
+ mus.gain.setTargetAtTime(mode=='play'?.5:.24,ac.currentTime,.15);
+ while(nextT<ac.currentTime+.25){const i=beat%16,b=(beat>>4)%4,t=nextT,rt=S.r[b],mi=S.m[b];
+  if(i%4==0)tone(150,.16,'sine',45,.55,t,mus);if(i%8==4)hit(t,.13,.28,1500);if(i%2==0)hit(t,.04,i%4==2?.13:.06,7000);
+  if([0,3,6,8,11,14].includes(i))tone(hz(rt-12+(i==6||i==14?12:0)),q*2,'triangle',hz(rt-12+(i==6||i==14?12:0)),.42,t,mus);
+  if(i%8==2||i%8==6)for(const k of[0,mi?3:4,7])tone(hz(rt+12+k),.14,'square',hz(rt+12+k),.035,t,mus);
+  const c=S.l[beat%64];if(c!='.'){const n=+c,sc=S.r[0]==48?SC:SM,f=hz(S.r[0]+24+sc[n%7]+12*(n/7|0));tone(f,q*1.9,'square',f,.085,t,mus)}
+  nextT+=q;beat++}}
+function wake(){try{if(navigator.audioSession)navigator.audioSession.type='playback';if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();const c=ac.createDynamicsCompressor();out=ac.createGain();out.gain.value=2.2;mus=ac.createGain();mus.gain.value=.3;mus.connect(out);out.connect(c).connect(ac.destination);nz=ac.createBuffer(1,ac.sampleRate/4,ac.sampleRate);const d=nz.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;setInterval(music,60)}if(ac.state!='running')ac.resume().catch(()=>{})}catch(e){}}
+for(const e of['pointerup','touchend','keydown','click'])addEventListener(e,()=>{if(!muted)wake()},true);
 // drawing helpers
 function lg(x,y,X,Y,...c){const q=g.createLinearGradient(x,y,X,Y);c.forEach((k,i)=>q.addColorStop(i/(c.length-1),k));return q}
 function rg(x,y,r,...c){const q=g.createRadialGradient(x,y,0,x,y,r);c.forEach((k,i)=>q.addColorStop(i/(c.length-1),k));return q}
@@ -376,7 +390,7 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(70,t-last);last=t
  cnt++;slowN+=dt;if(cnt==90){if(slowN/90>22&&Q>.55){Q-=.2;size()}cnt=slowN=0}draw()}
 function pause(){if(mode=='play')card('On break','<p>Please enjoy your break. It has been deducted from your break.</p>','Back to work',()=>play())}
 $('go').onclick=()=>{wake();$('card').hidden=true;$('go').blur();document.body.classList.remove('carding');after()};
-$('pause').onclick=pause;$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'Sound off':'Sound on';$('mute').blur()};
+$('pause').onclick=pause;$('mute').onclick=()=>{muted=!muted;if(!muted)wake();if(out)out.gain.value=muted?0:2.2;$('mute').textContent=muted?'Sound off':'Sound on';$('mute').blur()};
 // floating touch stick: lands under the thumb, follows it, analog speed
 const RAD=46,st={id:null,x:0,y:0};
 function put(x,y,kx=x,ky=y){$('base').style.transform=`translate(${x}px,${y}px)`;$('knob').style.transform=`translate(${kx}px,${ky}px)`}
@@ -395,7 +409,7 @@ const KM={ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',ArrowUp:'j',w:'j',' ':'j',x:'
 const kn=e=>e.key.length==1?e.key.toLowerCase():e.key,ks=()=>{if(st.id==null){K.ax=(keys.r?1:0)-(keys.l?1:0);K.down=keys.d?1:0}K.throw=keys.t?1:0;K.hold=keys.j?1:0};
 addEventListener('keydown',e=>{if(mode!='play'||e.ctrlKey||e.metaKey)return;const k=kn(e),m=KM[k];if(m){e.preventDefault();if(e.repeat)return;keys[m]=1;if(m=='j')P.buf=9;if(m=='d'&&P.on)P.drop=12;ks()}else if(!e.repeat){if(k=='s')swap();if(k>='1'&&k<='4')swapTo(k-1);if(k=='c')coffee();if(k=='p'||k=='Escape')pause()}});
 addEventListener('keyup',e=>{const m=KM[kn(e)];if(m&&keys[m]){delete keys[m];ks()}});
-addEventListener('blur',rel);document.addEventListener('visibilitychange',()=>document.hidden&&pause());
+addEventListener('blur',rel);document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();ac?.suspend?.()}else if(!muted)ac?.resume?.().catch(()=>{})});
 function start(d){score=d?.score|0;load(cl(d?.lvl|0,0,3));size();brief(lvl);requestAnimationFrame(loop);document.fonts?.ready.then(()=>{tiles={}});document.fonts?.load('20px "Lilita One"').then(()=>{tiles={}}).catch(()=>{})}
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({lvl,score:startScore}));
 hot?.ready?hot.ready(start):start(hot?.data??{});
